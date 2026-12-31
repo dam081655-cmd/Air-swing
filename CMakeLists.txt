@@ -15,7 +15,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(preloader)
 
 add_library(air_swing SHARED src/AirSwingMod.cpp)
-target_link_libraries(air_swing PRIVATE preloader)
+target_link_libraries(air_swing PRIVATE preloader log)
 target_link_options(air_swing PRIVATE -Wl,-z,max-page-size=16384)
 
 # .levipack = zip berisi folder air_swing/{manifest.json, libair_swing.so}
