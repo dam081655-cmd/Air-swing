@@ -4,10 +4,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
+#include <mutex>
 #include <string>
+#include <vector>
 #include <link.h>
 
 #include "pl/Mod.hpp"
+#include "pl/ModMenu.hpp"
 #include "pl/memory/Hook.hpp"
 
 namespace {
@@ -23,13 +27,46 @@ constexpr uint32_t kExpected[] = {
 uintptr_t gBase = 0;
 std::string gLogPath;
 
-// Catatan diagnosa: ditulis ke folder mod dan (kalau boleh) ke folder Download.
+// Konsol di layar: 14 catatan terakhir.
+constexpr const char *kConsoleId = "air_swing_console";
+std::mutex gConsoleMutex;
+std::deque<std::string> gLines;
+bool gConsoleReady = false;
+
+void drawConsole() {
+  if (!gConsoleReady) return;
+  const float height = pl::modmenu::getHudSurfaceSize().height;
+  const float size = height > 0 ? height / 36 : 28;
+  std::vector<pl::modmenu::DrawCommand> commands;
+  std::lock_guard<std::mutex> lock(gConsoleMutex);
+  float y = height > 0 ? height * 0.22f : 250;
+  for (const std::string &text : gLines) {
+    pl::modmenu::DrawCommand command;
+    command.type = pl::modmenu::DrawCommandType::Text;
+    command.x = size * 2;
+    command.y = y;
+    command.size = size;
+    command.color = 0xFFFFFFFF;
+    command.text = text;
+    commands.push_back(command);
+    y += size * 1.2f;
+  }
+  pl::modmenu::submitDrawCommands(kConsoleId, commands);
+}
+
+// Catatan diagnosa: ke layar, folder mod, dan (kalau boleh) folder Download.
 void note(const char *format, ...) {
   char line[256];
   va_list args;
   va_start(args, format);
   std::vsnprintf(line, sizeof(line), format, args);
   va_end(args);
+  {
+    std::lock_guard<std::mutex> lock(gConsoleMutex);
+    gLines.emplace_back(line);
+    if (gLines.size() > 14) gLines.pop_front();
+  }
+  drawConsole();
   const char *paths[] = {gLogPath.c_str(), "/storage/emulated/0/Download/airswing.log"};
   for (const char *path : paths) {
     if (FILE *file = std::fopen(path, "a")) {
@@ -111,11 +148,16 @@ class AirSwingMod {
 public:
   bool load() {
     gLogPath = (pl::mod::NativeMod::current()->getModDir() / "airswing.log").string();
-    note("== Air Swing diag v2: load");
+    note("== Air Swing diag v3: load");
     return true;
   }
 
   bool enable() {
+    gConsoleReady = pl::modmenu::ModuleBuilder(kConsoleId, "Air Swing Console")
+                        .description("Log Air Swing di layar")
+                        .defaultEnabled(true)
+                        .onToggle([](std::string_view, bool) { drawConsole(); })
+                        .registerModule();
     dl_iterate_phdr(findGame, nullptr);
     note("enable: base=0x%lx", static_cast<unsigned long>(gBase));
     if (!gBase) return false;
@@ -138,6 +180,8 @@ public:
 
   bool disable() {
     for (Action &action : gActions) action.hook.reset();
+    gConsoleReady = false;
+    pl::modmenu::unregisterModule(kConsoleId);
     return true;
   }
 };
