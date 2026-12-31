@@ -4,6 +4,9 @@ project(air_swing LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# NDK baru: fmt 11.2.0 butuh malloc/free dari stdlib.h
+add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include stdlib.h>")
+
 include(FetchContent)
 FetchContent_Declare(
   preloader
